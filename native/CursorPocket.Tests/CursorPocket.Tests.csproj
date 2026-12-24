@@ -32,6 +32,7 @@
     <!-- The annotation exporter has no WinUI dependency, so it can be compiled in and
          tested against real exported pixels rather than only asserted as text. -->
     <Compile Include="..\CursorPocket.App\Services\AnnotationExport.cs" Link="Render\AnnotationExport.cs" />
+    <Compile Include="..\CursorPocket.App\Services\CaptureClipboard.cs" Link="Services\CaptureClipboard.cs" />
     <Compile Include="..\CursorPocket.App\Services\OcrTextService.cs" Link="Render\OcrTextService.cs" />
     <Compile Include="..\CursorPocket.App\Services\AnnotationPatches.cs" Link="Render\AnnotationPatches.cs" />
     <Compile Include="..\CursorPocket.App\Services\CompanionFrameRenderer.cs" Link="Render\CompanionFrameRenderer.cs" />

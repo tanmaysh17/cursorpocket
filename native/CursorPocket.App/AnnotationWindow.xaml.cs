@@ -66,6 +66,25 @@ public sealed partial class AnnotationWindow : Window
     /// </summary>
     private Task _committed = Task.CompletedTask;
 
+    /// <summary>
+    /// How long to wait after a change before rendering it for the clipboard, so a burst
+    /// of marks costs one render rather than one each.
+    /// </summary>
+    private static readonly TimeSpan ClipboardFollowDelay = TimeSpan.FromMilliseconds(200);
+
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _followTimer;
+    private int _followedRevision;
+    private bool _following;
+    private bool _stopFollowing;
+    private bool _closed;
+
+    /// <summary>
+    /// A private copy of the source for clipboard renders, which run in the background
+    /// while the user goes on drawing. Redaction and loupe previews read
+    /// <see cref="_source"/> on the UI thread, and GDI+ bitmaps are not thread-safe.
+    /// </summary>
+    private System.Drawing.Bitmap? _followSource;
+
     private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>
@@ -168,6 +187,13 @@ public sealed partial class AnnotationWindow : Window
         };
         Activated += (_, args) =>
         {
+            // Leaving the editor is usually on the way to pasting, so do not wait out
+            // the delay.
+            if (args.WindowActivationState == WindowActivationState.Deactivated)
+            {
+                _ = RefreshClipboardAsync();
+            }
+
             // XamlRoot does not exist yet on the first activation, and FocusManager
             // throws rather than returning null when handed a null one.
             if (args.WindowActivationState == WindowActivationState.Deactivated
@@ -187,7 +213,22 @@ public sealed partial class AnnotationWindow : Window
         {
             App.Theme.ThemeChanged -= Theme_ThemeChanged;
             _escapeLease?.Dispose();
-            _source?.Dispose();
+
+            // Closing right after the last mark must not leave it out of the clipboard.
+            // The refresh outlives the window, so it takes over the source if it has not
+            // made its own copy yet.
+            _closed = true;
+            _ = RefreshClipboardAsync();
+            if (_following && _followSource is null)
+            {
+                _followSource = _source;
+            }
+            else
+            {
+                _source?.Dispose();
+            }
+
+            ReleaseFollowSource();
             _ready.TrySetResult();
             if (_opened && !_finished)
             {
@@ -195,6 +236,18 @@ public sealed partial class AnnotationWindow : Window
             }
         };
     }
+
+    /// <summary>The clipboard, as written by this editor and nothing else.</summary>
+    internal CaptureClipboard Clipboard { get; } = new();
+
+    /// <summary>
+    /// The automatic copy of a fresh shot. Marks can be drawn before it lands, so the
+    /// marked-up image waits for it rather than being replaced by it.
+    /// </summary>
+    internal Task InitialCopy { get; set; } = Task.CompletedTask;
+
+    /// <summary>Raised when marks could not be carried over to the clipboard image.</summary>
+    internal event EventHandler? ClipboardFollowFailed;
 
     /// <summary>Completes once the editor is on screen and takes keys.</summary>
     public Task Ready => _ready.Task;
@@ -666,6 +719,7 @@ public sealed partial class AnnotationWindow : Window
     {
         UndoButton.IsEnabled = _history.CanUndo;
         RedoButton.IsEnabled = _history.CanRedo;
+        FollowClipboard();
     }
 
     // ------------------------------------------------------------------- tool changes
@@ -1745,6 +1799,7 @@ public sealed partial class AnnotationWindow : Window
         var geometry = Geometry;
         ApplyGeometry(geometry with { BackdropIndex = AnnotationBackdrops.Next(geometry.BackdropIndex) });
         RefreshGeometry();
+        ApplyHistoryState();
     }
 
     /// <summary>
@@ -2409,7 +2464,12 @@ public sealed partial class AnnotationWindow : Window
     {
         if (!ToolKeysActive())
         {
-            return;
+            // With a label open and nothing selected in it there is no text to copy, so
+            // the key means the screenshot, label included.
+            if (_textEditor is not { SelectionLength: 0 })
+            {
+                return;
+            }
         }
 
         eventArgs.Handled = true;
@@ -2452,6 +2512,7 @@ public sealed partial class AnnotationWindow : Window
         }
         try
         {
+            FinishText();
             StatusToolText.Text = "Saving…";
             var marks = _history.Visible;
             var transform = BuildTransform();
@@ -2474,12 +2535,14 @@ public sealed partial class AnnotationWindow : Window
 
                 File.Move(temporary, _path, true);
                 _finished = true;
+                _stopFollowing = true;
                 Saved?.Invoke(this, EventArgs.Empty);
                 Close();
                 return;
             }
 
             _finished = true;
+            _stopFollowing = true;
             SavedAsNewCapture?.Invoke(this, temporary);
             Close();
         }
@@ -2643,7 +2706,7 @@ public sealed partial class AnnotationWindow : Window
         : value[..1] + value[1..].ToLowerInvariant();
 
     /// <summary>
-    /// Writes the marked-up image over the capture and asks for it to be re-copied,
+    /// Writes the marked-up image to a temporary file and asks for it to be copied,
     /// without closing the editor. The file has to be written first because the
     /// clipboard path reads it back.
     /// </summary>
@@ -2653,6 +2716,7 @@ public sealed partial class AnnotationWindow : Window
         var temporary = UniqueExportPath();
         try
         {
+            FinishText();
             StatusToolText.Text = "Copying…";
             var marks = _history.Visible;
             var transform = BuildTransform();
@@ -2665,6 +2729,106 @@ public sealed partial class AnnotationWindow : Window
         {
             if (!string.IsNullOrEmpty(temporary)) try { File.Delete(temporary); } catch (IOException) { }
             _outputGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Schedules the clipboard image to catch up with the marks. A fresh shot is on the
+    /// clipboard before anything is drawn on it, so without this a paste straight from
+    /// the editor gives the bare screenshot, or whatever had been drawn by the last copy.
+    /// </summary>
+    private void FollowClipboard()
+    {
+        if (_history.Revision == _followedRevision)
+        {
+            return;
+        }
+
+        if (_followTimer is null)
+        {
+            _followTimer = DispatcherQueue.CreateTimer();
+            _followTimer.Interval = ClipboardFollowDelay;
+            _followTimer.IsRepeating = false;
+            _followTimer.Tick += (_, _) => _ = RefreshClipboardAsync();
+        }
+
+        // Starting a running timer restarts it.
+        _followTimer.Start();
+    }
+
+    /// <summary>
+    /// Renders the current marks and replaces the clipboard image with them, repeating
+    /// until it has caught up. Only ever replaces an image this editor put there: if the
+    /// user has copied something else since, that stays.
+    /// </summary>
+    private async Task RefreshClipboardAsync()
+    {
+        _followTimer?.Stop();
+        if (_following)
+        {
+            // The pass already running sees the newer revision and goes round again.
+            return;
+        }
+
+        _following = true;
+        try
+        {
+            while (!_stopFollowing && _followedRevision != _history.Revision)
+            {
+                await InitialCopy;
+                var revision = _history.Revision;
+                if (!Clipboard.HoldsCapture)
+                {
+                    _followedRevision = revision;
+                    continue;
+                }
+
+                var temporary = UniqueExportPath();
+                try
+                {
+                    var source = _followSource ??= new System.Drawing.Bitmap(_source);
+                    var marks = _history.Visible;
+                    var transform = BuildTransform();
+                    await Task.Run(() => AnnotationExport.Flatten(source, marks, transform, temporary));
+
+                    // A save or a newer mark overtook this render, so it is already stale.
+                    if (_stopFollowing || revision != _history.Revision)
+                    {
+                        continue;
+                    }
+
+                    _followedRevision = revision;
+                    if (!await Clipboard.RefreshAsync(temporary))
+                    {
+                        ClipboardFollowFailed?.Invoke(this, EventArgs.Empty);
+                    }
+                }
+                catch (Exception)
+                {
+                    _followedRevision = revision;
+                    ClipboardFollowFailed?.Invoke(this, EventArgs.Empty);
+                }
+                finally
+                {
+                    try { File.Delete(temporary); }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+                }
+            }
+        }
+        finally
+        {
+            _following = false;
+            ReleaseFollowSource();
+        }
+    }
+
+    /// <summary>Lets go of the render copy once the window is gone and nothing is using it.</summary>
+    private void ReleaseFollowSource()
+    {
+        if (_closed && !_following)
+        {
+            _followSource?.Dispose();
+            _followSource = null;
         }
     }
 
@@ -2692,6 +2856,7 @@ public sealed partial class AnnotationWindow : Window
         var temporary = UniqueExportPath();
         try
         {
+            FinishText();
             StatusToolText.Text = "Preparing pin…";
             var transform = BuildTransform();
             var marks = _history.Visible;
@@ -2722,6 +2887,7 @@ public sealed partial class AnnotationWindow : Window
     private void Discard_Click(object sender, RoutedEventArgs eventArgs)
     {
         _finished = true;
+        _stopFollowing = true;
         Discarded?.Invoke(this, EventArgs.Empty);
         Close();
     }

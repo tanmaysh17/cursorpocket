@@ -52,7 +52,7 @@ Inside the Library, ordinary keys work because the window has focus:
 
 ### Screenshot annotation
 
-Every screenshot is copied to your clipboard the moment you take it, so it is ready to paste, and opens a full-resolution markup preview. Saving with marks copies the marked-up version. Choose **Pen**, **Highlight**, **Arrow**, **Rectangle**, or **Text**, pick a color, and draw directly on the image. A tool stays selected after you use it, so a second arrow is just another drag. `Ctrl + Z` undoes the last mark, `Enter` saves, and `Escape` keeps the original screenshot without markup — no receipt follows either way.
+Every screenshot is copied to your clipboard the moment you take it, so it is ready to paste, and opens a full-resolution markup preview. The copy keeps up with your marks as you draw, so you can paste the marked-up version without saving first; if you copy something else in the meantime, CursorPocket leaves it alone. Choose **Pen**, **Highlight**, **Arrow**, **Rectangle**, or **Text**, pick a color, and draw directly on the image. A tool stays selected after you use it, so a second arrow is just another drag. `Ctrl + Z` undoes the last mark, `Enter` saves, and `Escape` keeps the original screenshot without markup — no receipt follows either way.
 
 ### Screen walkthroughs
 

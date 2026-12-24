@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.4.23 — 2026-12-24
+
+- Made pasting from the screenshot editor include every annotation and focus region. The bare screenshot is copied the moment it is taken, and marks only reached the clipboard on Copy or Save, so pasting straight after drawing gave an image with some or all of them missing. The clipboard image now follows each mark, undo, crop, cut, and backdrop, and is never replaced once you have copied something else.
+- Fixed a text label still being typed when you press Copy, Save, or Pin being left out of the image.
+
 ## 0.4.22 — 2026-10-27
 
 - Kept command mode and the region selector out of screenshots and recordings. A shot taken while command mode was open had the panel baked into it, because the desktop is deliberately frozen the moment screenshot mode opens — while the panel is still on screen. Both surfaces are now excluded from capture, so they stay visible to you and absent from the file, and the capture stays as fast as it was.
