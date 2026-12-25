@@ -5,6 +5,21 @@ namespace CursorPocket.Tests;
 public sealed class AnnotationHistoryTests
 {
     [Fact]
+    public void Every_change_to_the_image_moves_the_revision()
+    {
+        var history = new AnnotationHistory();
+        Assert.Null(history.Undo());
+        Assert.Equal(0, history.Revision);
+
+        history.Add(new LineMark { Id = 1, Colour = default, StrokeWidth = 1, Start = default, End = default });
+        history.Add(new GeometryStep(DocumentGeometry.Default with { BackdropIndex = 1 }));
+        history.Undo();
+        history.Redo();
+
+        Assert.Equal(4, history.Revision);
+    }
+
+    [Fact]
     public void A_new_history_can_neither_undo_nor_redo()
     {
         var history = new AnnotationHistory();

@@ -73,6 +73,12 @@ public sealed class AnnotationHistory
 
     public int VisibleCount => _index;
 
+    /// <summary>
+    /// Goes up with every change to what is on the image, undo and redo included, so
+    /// anything holding a rendered copy can tell whether it is out of date.
+    /// </summary>
+    public int Revision { get; private set; }
+
     public bool CanUndo => _index > 0;
 
     public bool CanRedo => _index < _steps.Count;
@@ -102,6 +108,7 @@ public sealed class AnnotationHistory
 
         _steps.Add(step);
         _index = _steps.Count;
+        Revision++;
     }
 
     /// <summary>Takes back the newest step and returns it, or null if there is none.</summary>
@@ -113,6 +120,7 @@ public sealed class AnnotationHistory
         }
 
         _index--;
+        Revision++;
         return _steps[_index];
     }
 
@@ -126,6 +134,7 @@ public sealed class AnnotationHistory
 
         var step = _steps[_index];
         _index++;
+        Revision++;
         return step;
     }
 }
