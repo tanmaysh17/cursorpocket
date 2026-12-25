@@ -94,7 +94,7 @@ Key chips are real keys: `KeyCapButton` (32 px) and `KeyCapLargeButton` (40 px),
 - The row icon column says one thing on every row: which kind of capture it is. It never mixes a submenu chevron with kind glyphs, and no row is left without one.
 - Every key chip is the same width and a combination rides in a single chip, so a two-key shortcut cannot shift its label out of line with the rest.
 - The root presents seven content-sized actions: Screenshot `S`, Video `V`, Repeat video `Shift+V`, Audio `A`, Highlighted text `T`, Current link `L`, and Library `O`.
-- Screenshot drills into Region `R`, Window `W`, Display `D`, All displays `A`, and Previous region `P`; `Esc` returns to the root. Numeric screenshot shortcuts are forbidden.
+- Screenshot drills into Region `R`, Window `W`, Display `D`, All displays `A`, and Previous region `P`; `Esc` returns to the root. Numeric screenshot shortcuts are forbidden inside command mode; the global `Ctrl+Alt`+digit set bypasses it and is listed in Settings.
 - Visible command rows are always clickable. Bare keys are accelerators scoped to the visible panel and cannot depend on which control currently owns focus.
 - At normal height the root is one compact list. A short work area uses a two-column command matrix, and the screenshot page uses a 3 × 2 matrix. Neither page scrolls or clips.
 - Commands are mnemonic single keys. Screenshot is explicitly sequential (`S`, then `R/W/D/A/P`).

@@ -22,6 +22,7 @@ public sealed class AppServices : IDisposable, ISettingsUpdateQueue
         Context = new WindowContextService();
         Hotkey = new GlobalHotkeyService();
         EscapeHotkey = new ScopedEscapeHotkeyService();
+        DirectCaptureKeys = new PaletteHotkeyService(PaletteHotkeyService.DirectCaptureKeys, "CursorPocket.DirectCaptureKeys");
         Startup = new StartupService();
         Previews = new PreviewService(captureStore, ffmpegPath);
         var updateClient = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
@@ -47,6 +48,10 @@ public sealed class AppServices : IDisposable, ISettingsUpdateQueue
     public WindowContextService Context { get; }
     public GlobalHotkeyService Hotkey { get; }
     public ScopedEscapeHotkeyService EscapeHotkey { get; }
+    internal PaletteHotkeyService DirectCaptureKeys { get; }
+
+    /// <summary>Digits whose Ctrl+Alt combination Windows did not grant at launch.</summary>
+    public IReadOnlyList<char> UnavailableDirectShortcuts { get; private set; } = [];
     public StartupService Startup { get; }
     public PreviewService Previews { get; private set; }
     public ApplicationUpdateCoordinator Updates { get; }
@@ -66,7 +71,10 @@ public sealed class AppServices : IDisposable, ISettingsUpdateQueue
         // is installed somewhere else without requiring the user to toggle
         // startup off and on again.
         services.Startup.SetEnabled(settings.StartWithWindows);
+        // The activation shortcut goes first so a user who chose one of these digits for
+        // it keeps it.
         services.RegisterAvailableHotkey(settings.ActivationShortcut);
+        services.RegisterDirectCaptureKeys();
         return services;
     }
 
@@ -208,6 +216,7 @@ public sealed class AppServices : IDisposable, ISettingsUpdateQueue
         CaptureStore.CaptureCompleted -= CaptureStore_CaptureCompleted;
         Hotkey.Dispose();
         EscapeHotkey.Dispose();
+        DirectCaptureKeys.Dispose();
         RecordingSession.Dispose();
         Recording.Dispose();
         Updates.Dispose();
@@ -219,6 +228,20 @@ public sealed class AppServices : IDisposable, ISettingsUpdateQueue
     private void RegisterAvailableHotkey(string preferred)
     {
         HotkeyCandidateResolver.RegisterFirstAvailable(preferred, Hotkey.TryRegister);
+    }
+
+    private void RegisterDirectCaptureKeys()
+    {
+        try
+        {
+            DirectCaptureKeys.SetEnabled(true);
+            UnavailableDirectShortcuts = [.. DirectCaptureKeys.UnavailableKeys.Select(key => (char)key.Key)];
+        }
+        catch (InvalidOperationException)
+        {
+            // Launch must not depend on these; the user is told that none are confirmed.
+            UnavailableDirectShortcuts = [.. DirectCaptureShortcuts.All.Select(shortcut => shortcut.Digit)];
+        }
     }
 
     private static string ResolveFfmpegPath()

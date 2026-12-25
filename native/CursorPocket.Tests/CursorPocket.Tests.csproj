@@ -28,6 +28,7 @@
 
   <ItemGroup>
     <Compile Include="..\CursorPocket.App\Services\NativeMethods.cs" Link="Interop\NativeMethods.cs" />
+    <Compile Include="..\CursorPocket.App\Services\PaletteHotkeyService.cs" Link="Interop\PaletteHotkeyService.cs" />
     <Compile Include="..\CursorPocket.App\Services\GlobalHotkeyService.cs" Link="Interop\GlobalHotkeyService.cs" />
     <!-- The annotation exporter has no WinUI dependency, so it can be compiled in and
          tested against real exported pixels rather than only asserted as text. -->
@@ -83,6 +84,7 @@
     <None Include="..\..\install.ps1" Link="Fixtures\install.ps1.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\installer\CursorPocket.iss" Link="Fixtures\CursorPocket.iss.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\CursorPocket.App\Services\PreviewService.cs" Link="Fixtures\PreviewService.cs.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\CursorPocket.App\Services\WindowContextService.cs" Link="Fixtures\WindowContextService.cs.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\CursorPocket.App\Services\AppServices.cs" Link="Fixtures\AppServices.cs.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\CursorPocket.App\App.xaml" Link="Fixtures\App.xaml" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\CursorPocket.App\App.xaml.cs" Link="Fixtures\App.xaml.cs.txt" CopyToOutputDirectory="PreserveNewest" />

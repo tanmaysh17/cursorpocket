@@ -1,5 +1,6 @@
 using CursorPocket.Core.Feedback;
 using CursorPocket.Core.Models;
+using CursorPocket.Core.Services;
 using CursorPocket_App.ViewModels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -96,6 +97,7 @@ public sealed partial class MainPage : Page
         ApplyFilterSelection(ViewModel.SelectedFilter);
         ApplyThemeModeSelection();
         ShowActivationShortcut();
+        ShowDirectShortcuts();
         RefreshUpdateStatus();
         RefreshFeedbackContext();
         // A tray-only launch has nothing on screen, so reading the manifest and
@@ -158,6 +160,22 @@ public sealed partial class MainPage : Page
         ActivationShortcutHint.Text = shortcut is null
             ? "Choose a working shortcut in Settings"
             : $"{shortcut} over whatever is on screen";
+    }
+
+    /// <summary>
+    /// Lists the Ctrl+Alt+digit shortcuts, and keeps any that Windows refused on screen
+    /// after the launch notice has gone.
+    /// </summary>
+    private void ShowDirectShortcuts()
+    {
+        DirectShortcutList.Text = DirectCaptureShortcuts.Prefix + string.Join(
+            " · ",
+            DirectCaptureShortcuts.All.Select(shortcut => $"{shortcut.Digit} {CaptureActionCatalog.Get(shortcut.Action).Title}"));
+        if (DirectCaptureShortcuts.UnavailableNotice(App.Services.UnavailableDirectShortcuts) is { } notice)
+        {
+            DirectShortcutProblem.Text = notice.Explanation;
+            DirectShortcutProblem.Visibility = Visibility.Visible;
+        }
     }
 
     private void VideoDefaults_SelectionChanged(object sender, SelectionChangedEventArgs eventArgs)

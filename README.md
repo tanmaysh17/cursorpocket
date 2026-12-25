@@ -12,6 +12,18 @@ Everything is saved to one organized folder on your computer. CursorPocket has n
 
 Drag anywhere on the panel to move command mode wherever you want it; it reopens in the same place next time, on whichever display your pointer is on. Double-click it to put it back in the top-right corner.
 
+To skip command mode, press `Ctrl + Alt` and a digit from any app:
+
+| Key | Capture | Key | Capture |
+| --- | --- | --- | --- |
+| `1` | Region screenshot | `6` | Video |
+| `2` | Window screenshot | `7` | Repeat video |
+| `3` | Current display screenshot | `8` | Audio note (press again to save) |
+| `4` | All displays screenshot | `9` | Highlighted text |
+| `5` | Previous region screenshot | `0` | Current link |
+
+These use the top digit row and take precedence over the same keys in other apps, including Word's `Ctrl + Alt + 1`–`3` heading styles and any `AltGr`+digit characters on international keyboards. If another app already owns one, CursorPocket names it at launch and in **Settings → Activation**.
+
 Command mode closes after one action, when you press `Escape`, or automatically after thirty seconds. Click the pulsing logo in its bottom-right corner when you want the full CursorPocket library and settings window. That full window can be moved and resized, and CursorPocket remembers its size and position.
 
 ### Command-mode keys

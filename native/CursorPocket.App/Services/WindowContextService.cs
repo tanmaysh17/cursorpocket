@@ -28,6 +28,7 @@ public sealed class WindowContextService : IContextCaptureService
 
     public async Task<string?> ReadSelectedTextAsync(long sourceWindow, CancellationToken cancellationToken = default)
     {
+        await WaitForModifiersAsync(cancellationToken);
         if (!Activate((nint)sourceWindow))
         {
             return null;
@@ -41,7 +42,12 @@ public sealed class WindowContextService : IContextCaptureService
     public async Task<string?> ReadBrowserLinkAsync(long sourceWindow, CancellationToken cancellationToken = default)
     {
         var hwnd = (nint)sourceWindow;
-        if (!IsSupportedBrowser(hwnd) || !Activate(hwnd))
+        if (!IsSupportedBrowser(hwnd))
+        {
+            return null;
+        }
+        await WaitForModifiersAsync(cancellationToken);
+        if (!Activate(hwnd))
         {
             return null;
         }
@@ -56,6 +62,20 @@ public sealed class WindowContextService : IContextCaptureService
     }
 
     public void RestoreFocus(long sourceWindow) => Activate((nint)sourceWindow);
+
+    /// <summary>
+    /// The direct shortcuts arrive with Ctrl and Alt still held, which would turn the
+    /// synthetic Ctrl+C into Ctrl+Alt+C.
+    /// </summary>
+    private static async Task WaitForModifiersAsync(CancellationToken cancellationToken)
+    {
+        if (!await ModifierKeyRelease.WaitAsync(
+            key => (NativeMethods.GetAsyncKeyState(key) & 0x8000) != 0,
+            cancellationToken: cancellationToken))
+        {
+            throw new InvalidOperationException("Let go of Ctrl and Alt, then try again.");
+        }
+    }
 
     private static bool Activate(nint hwnd)
     {

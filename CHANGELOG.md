@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added direct global shortcuts that skip command mode: Ctrl+Alt+1 region, 2 window, 3 display, 4 all displays, 5 previous region, 6 video, 7 repeat video, 8 audio note, 9 highlighted text, 0 current link. Command mode is unchanged. Any combination Windows refuses is named at launch and stays listed in Settings. While CursorPocket runs, these take precedence over the same keys in other apps, such as Word's Ctrl+Alt+1–3 heading styles.
+
 ## 0.4.22 — 2026-10-27
 
 - Kept command mode and the region selector out of screenshots and recordings. A shot taken while command mode was open had the panel baked into it, because the desktop is deliberately frozen the moment screenshot mode opens — while the panel is still on screen. Both surfaces are now excluded from capture, so they stay visible to you and absent from the file, and the capture stays as fast as it was.
