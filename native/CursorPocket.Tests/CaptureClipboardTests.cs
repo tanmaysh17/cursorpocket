@@ -55,6 +55,27 @@ public sealed class CaptureClipboardTests
         Assert.Equal("copied from another app", Wait(Clipboard.GetContent().GetTextAsync().AsTask()));
     });
 
+    [Fact]
+    public void Something_copied_while_a_refresh_is_opening_its_file_survives() => OnStaThread(() =>
+    {
+        var clipboard = new CaptureClipboard();
+        CopyAndDelete(clipboard, []);
+
+        WithRender([], path =>
+        {
+            // The refresh has passed its first check and is waiting on the file; nothing
+            // resumes on this thread until Wait, so the copy always lands in the gap.
+            var refresh = clipboard.RefreshAsync(path);
+            var package = new DataPackage();
+            package.SetText("copied in the gap");
+            Clipboard.SetContent(package);
+            Clipboard.Flush();
+            Assert.True(Wait(refresh));
+        });
+
+        Assert.Equal("copied in the gap", Wait(Clipboard.GetContent().GetTextAsync().AsTask()));
+    });
+
     private static void CopyAndDelete(CaptureClipboard clipboard, IReadOnlyList<AnnotationMark> marks) =>
         WithRender(marks, path => Assert.True(Wait(clipboard.CopyAsync(path)), $"{clipboard.LastFailure}"));
 

@@ -39,7 +39,7 @@ internal sealed class CaptureClipboard
         await _gate.WaitAsync();
         try
         {
-            return await WriteAsync(path);
+            return await WriteAsync(path, onlyOverOwnImage: false);
         }
         finally
         {
@@ -58,7 +58,7 @@ internal sealed class CaptureClipboard
         {
             for (var attempt = 1; HoldsCapture; attempt++)
             {
-                if (await WriteAsync(path))
+                if (await WriteAsync(path, onlyOverOwnImage: true))
                 {
                     return true;
                 }
@@ -84,11 +84,18 @@ internal sealed class CaptureClipboard
     /// deleted straight afterwards: without that, quitting the app takes the image back
     /// off the clipboard.
     /// </summary>
-    private async Task<bool> WriteAsync(string path)
+    private async Task<bool> WriteAsync(string path, bool onlyOverOwnImage)
     {
         try
         {
             var file = await Windows.Storage.StorageFile.GetFileFromPathAsync(path);
+            // Checked here, with nothing awaited before the write below: the user can
+            // copy something else while the file is being opened.
+            if (onlyOverOwnImage && !HoldsCapture)
+            {
+                return true;
+            }
+
             var package = new Windows.ApplicationModel.DataTransfer.DataPackage();
             package.SetBitmap(Windows.Storage.Streams.RandomAccessStreamReference.CreateFromFile(file));
             Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package);
