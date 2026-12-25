@@ -19,6 +19,9 @@ internal sealed class CaptureClipboard
     private readonly SemaphoreSlim _gate = new(1, 1);
     private uint? _sequence;
 
+    /// <summary>Why the last write failed, or null if it did not.</summary>
+    internal Exception? LastFailure { get; private set; }
+
     /// <summary>True while nothing else has written to the clipboard since this did.</summary>
     public bool HoldsCapture => _sequence is { } sequence && sequence == CurrentSequence;
 
@@ -92,12 +95,14 @@ internal sealed class CaptureClipboard
             _sequence = CurrentSequence;
             Windows.ApplicationModel.DataTransfer.Clipboard.Flush();
             _sequence = CurrentSequence;
+            LastFailure = null;
             return true;
         }
-        catch (Exception)
+        catch (Exception error)
         {
             // Another app can hold the clipboard open, and Flush throws if the
             // clipboard is locked. The capture on disk is unaffected either way.
+            LastFailure = error;
             return false;
         }
     }

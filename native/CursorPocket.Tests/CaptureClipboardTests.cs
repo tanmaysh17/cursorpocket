@@ -56,10 +56,10 @@ public sealed class CaptureClipboardTests
     });
 
     private static void CopyAndDelete(CaptureClipboard clipboard, IReadOnlyList<AnnotationMark> marks) =>
-        WithRender(marks, path => Assert.True(Wait(clipboard.CopyAsync(path))));
+        WithRender(marks, path => Assert.True(Wait(clipboard.CopyAsync(path)), $"{clipboard.LastFailure}"));
 
     private static void RefreshAndDelete(CaptureClipboard clipboard, IReadOnlyList<AnnotationMark> marks) =>
-        WithRender(marks, path => Assert.True(Wait(clipboard.RefreshAsync(path))));
+        WithRender(marks, path => Assert.True(Wait(clipboard.RefreshAsync(path)), $"{clipboard.LastFailure}"));
 
     /// <summary>The file is gone before anything is pasted, exactly as in the editor.</summary>
     private static void WithRender(IReadOnlyList<AnnotationMark> marks, Action<string> use)
@@ -90,7 +90,33 @@ public sealed class CaptureClipboardTests
         return bitmap.GetPixel(x, y);
     }
 
-    private static T Wait<T>(Task<T> task) => task.GetAwaiter().GetResult();
+    private static T Wait<T>(Task<T> task)
+    {
+        ((StaContext)SynchronizationContext.Current!).RunUntil(task);
+        return task.GetAwaiter().GetResult();
+    }
+
+    /// <summary>
+    /// Brings awaits back to the thread they started on, as the app's dispatcher does.
+    /// Without it they resume on a pool thread, where the clipboard may not be used.
+    /// </summary>
+    private sealed class StaContext : SynchronizationContext
+    {
+        private readonly System.Collections.Concurrent.BlockingCollection<Action> _work = [];
+
+        public override void Post(SendOrPostCallback callback, object? state) =>
+            _work.Add(() => callback(state));
+
+        public void RunUntil(Task task)
+        {
+            task.ContinueWith(_ => _work.Add(() => { }), TaskScheduler.Default);
+            while (!task.IsCompleted)
+            {
+                Assert.True(_work.TryTake(out var next, TimeSpan.FromSeconds(20)), "Timed out waiting for the clipboard.");
+                next!();
+            }
+        }
+    }
 
     private static void OnStaThread(Action body)
     {
@@ -99,6 +125,7 @@ public sealed class CaptureClipboardTests
         {
             try
             {
+                SynchronizationContext.SetSynchronizationContext(new StaContext());
                 body();
             }
             catch (Exception error)
