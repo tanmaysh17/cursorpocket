@@ -381,7 +381,7 @@ public sealed class AnnotationContractTests
 
         // Nothing stands between the pixels and the editor: the clipboard flush and the
         // PNG write used to, and together they were most of the wait.
-        Assert.DoesNotContain("await CopyImageToClipboardAsync", flow, StringComparison.Ordinal);
+        Assert.DoesNotContain("await CopyWhenCommittedAsync", flow, StringComparison.Ordinal);
         Assert.DoesNotContain("await frame.Committed", flow, StringComparison.Ordinal);
         Assert.True(
             flow.IndexOf("OpenEditor(", StringComparison.Ordinal) < flow.IndexOf("CopyWhenCommittedAsync", StringComparison.Ordinal),
@@ -391,7 +391,7 @@ public sealed class AnnotationContractTests
         // over the top of a marked-up copy the user already took from the editor.
         Assert.True(
             copy.IndexOf("await frame.Committed", StringComparison.Ordinal) <
-            copy.IndexOf("CopyImageToClipboardAsync", StringComparison.Ordinal));
+            copy.IndexOf("clipboard.CopyAsync", StringComparison.Ordinal));
         Assert.Contains("copiedFromEditor()", copy, StringComparison.Ordinal);
 
         // Command mode has just hidden itself, so the source app owns the foreground
@@ -774,6 +774,43 @@ public sealed class AnnotationContractTests
             save.IndexOf("await CommittedAsync()", StringComparison.Ordinal) <
             save.IndexOf("File.Move(temporary, _path, true)", StringComparison.Ordinal),
             "Overwriting must wait for the capture's own file to land.");
+    }
+
+    [Fact]
+    public void The_clipboard_image_follows_the_marks()
+    {
+        var code = ReadFixture("AnnotationWindow.xaml.cs.txt");
+        var main = ReadFixture("MainWindow.xaml.cs.txt");
+
+        // The bare shot is copied before anything is drawn, so a paste straight from the
+        // editor used to give that, or whatever had been drawn by the last Ctrl+C.
+        var state = Slice(code, "private void ApplyHistoryState()", "private void Tool_Click");
+        Assert.Contains("FollowClipboard();", state, StringComparison.Ordinal);
+        var backdrop = Slice(code, "private void CycleBackdrop()", "private void RefreshGeometry()");
+        Assert.Contains("ApplyHistoryState();", backdrop, StringComparison.Ordinal);
+        Assert.Contains("editor.InitialCopy = clipboard;", main, StringComparison.Ordinal);
+
+        // Only ever over the editor's own image, and never rendered from the bitmap the
+        // UI thread is reading for redaction and loupe previews.
+        var refresh = Slice(code, "private async Task RefreshClipboardAsync()", "private void ReleaseFollowSource()");
+        Assert.Contains("Clipboard.HoldsCapture", refresh, StringComparison.Ordinal);
+        Assert.Contains("Flatten(source,", refresh, StringComparison.Ordinal);
+        Assert.DoesNotContain("Flatten(_source", refresh, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("private async Task SaveAsync()")]
+    [InlineData("private async Task CopyAsync()")]
+    [InlineData("private async Task PinAsync()")]
+    public void An_open_label_is_part_of_every_output(string method)
+    {
+        var body = Slice(ReadFixture("AnnotationWindow.xaml.cs.txt"), method, "AnnotationExport.Flatten");
+
+        // A label still being typed is on screen but not yet a mark. Leaving it out of the
+        // image dropped it without a word.
+        Assert.True(
+            body.IndexOf("FinishText();", StringComparison.Ordinal) is var finish && finish >= 0 &&
+            finish < body.IndexOf("_history.Visible", StringComparison.Ordinal));
     }
 
     [Fact]

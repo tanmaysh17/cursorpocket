@@ -2,7 +2,14 @@
 
 ## Unreleased
 
+## 0.4.24 — 2026-12-27
+
 - Added direct global shortcuts that skip command mode: Ctrl+Alt+1 region, 2 window, 3 display, 4 all displays, 5 previous region, 6 video, 7 repeat video, 8 audio note, 9 highlighted text, 0 current link. Command mode is unchanged. Any combination Windows refuses is named at launch and stays listed in Settings. While CursorPocket runs, these take precedence over the same keys in other apps, such as Word's Ctrl+Alt+1–3 heading styles.
+
+## 0.4.23 — 2026-12-24
+
+- Made pasting from the screenshot editor include every annotation and focus region. The bare screenshot is copied the moment it is taken, and marks only reached the clipboard on Copy or Save, so pasting straight after drawing gave an image with some or all of them missing. The clipboard image now follows each mark, undo, crop, cut, and backdrop, and is never replaced once you have copied something else.
+- Fixed a text label still being typed when you press Copy, Save, or Pin being left out of the image.
 
 ## 0.4.22 — 2026-10-27
 

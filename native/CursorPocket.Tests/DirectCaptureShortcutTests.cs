@@ -100,6 +100,9 @@ public sealed class DirectCaptureShortcutTests
 
         Assert.Contains("await RunCaptureCommandAsync(command, source);", main, StringComparison.Ordinal);
         Assert.Contains("await RunCaptureCommandAsync(command, _lastSourceWindow);", main, StringComparison.Ordinal);
+        // A selector that fails to open must not leave the digits switched off.
+        var open = main.IndexOf("selector.Open(timeline, frozen);", StringComparison.Ordinal);
+        Assert.Contains("_regionSelectorOpen = false;", main.Substring(open, 300), StringComparison.Ordinal);
         Assert.Contains("UnavailableNotice(App.Services.UnavailableDirectShortcuts)", main, StringComparison.Ordinal);
         Assert.Contains("UnavailableNotice(App.Services.UnavailableDirectShortcuts)", ReadFixture("MainPage.xaml.cs.txt"), StringComparison.Ordinal);
         Assert.Contains("x:Name=\"DirectShortcutProblem\"", ReadFixture("MainPage.xaml"), StringComparison.Ordinal);

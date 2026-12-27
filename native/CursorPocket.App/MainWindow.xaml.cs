@@ -580,7 +580,8 @@ public sealed partial class MainWindow : Window
             timeline?.Mark("editor-shown");
 
             // Pasteable as soon as the file exists, without ever holding the editor back.
-            var clipboard = CopyWhenCommittedAsync(frame, () => copiedFromEditor, timeline);
+            var clipboard = CopyWhenCommittedAsync(frame, editor.Clipboard, () => copiedFromEditor, timeline);
+            editor.InitialCopy = clipboard;
             if (timeline is not null)
             {
                 _ = WriteTimelineAsync(timeline, editor.Ready, clipboard);
@@ -601,7 +602,7 @@ public sealed partial class MainWindow : Window
     /// already copied from the editor first — their marked-up copy must not be replaced
     /// by the plain one arriving a moment later.
     /// </summary>
-    private async Task<bool?> CopyWhenCommittedAsync(ScreenshotFrame frame, Func<bool> copiedFromEditor, CaptureTimeline? timeline)
+    private async Task<bool?> CopyWhenCommittedAsync(ScreenshotFrame frame, CaptureClipboard clipboard, Func<bool> copiedFromEditor, CaptureTimeline? timeline)
     {
         try
         {
@@ -619,7 +620,7 @@ public sealed partial class MainWindow : Window
             return null;
         }
 
-        var copied = await CopyImageToClipboardAsync(frame.Path);
+        var copied = await clipboard.CopyAsync(frame.Path);
         timeline?.Mark("clipboard");
         if (!copied)
         {
@@ -877,6 +878,7 @@ public sealed partial class MainWindow : Window
         Interlocked.Increment(ref _activeCaptureOperations);
         try
         {
+            var sequence = CaptureClipboard.CurrentSequence;
             var content = Windows.ApplicationModel.DataTransfer.Clipboard.GetContent();
             if (!content.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Bitmap))
             {
@@ -911,7 +913,8 @@ public sealed partial class MainWindow : Window
                     ["source"] = "clipboard",
                 });
 
-            OpenEditor(Task.FromResult(record), reservation.AbsolutePath, AnnotationOrigin.FreshCapture);
+            var editor = OpenEditor(Task.FromResult(record), reservation.AbsolutePath, AnnotationOrigin.FreshCapture);
+            editor.Clipboard.Adopt(sequence);
         }
         catch (Exception error)
         {
@@ -1007,21 +1010,23 @@ public sealed partial class MainWindow : Window
         {
             try
             {
-                if (!await CopyImageToClipboardAsync(temporary))
+                if (!await editor.Clipboard.CopyAsync(temporary))
                 {
                     ShowError("Copy did not finish", "The clipboard was busy. The original capture is unchanged.");
                 }
             }
             finally { try { File.Delete(temporary); } catch (IOException) { } }
         };
-        editor.SavedAsNewCapture += async (_, temporary) => await RegisterEditedCopyAsync(temporary);
+        editor.SavedAsNewCapture += async (_, temporary) => await RegisterEditedCopyAsync(temporary, editor.Clipboard);
+        editor.ClipboardFollowFailed += (_, _) =>
+            ShowClipboardBusy("Your marks are not on the clipboard yet", "Copying them did not finish. Press Ctrl+C in the editor, or save, before you paste.");
         editor.Discarded += async (_, _) => await DiscardCaptureAsync(record, path);
         editor.PinExportRequested += async (_, temporary) => await RegisterEditedCopyAndPinAsync(temporary);
         editor.Saved += async (_, _) =>
         {
             // The editor only raises Saved after the capture's own commit has finished.
             await record;
-            var copied = await CopyImageToClipboardAsync(path);
+            var copied = await editor.Clipboard.CopyAsync(path);
             if (!copied)
             {
                 ShowClipboardBusy("Saved, but the clipboard was busy", "The screenshot is on disk. Copy it from the Library to paste it.");
@@ -1071,7 +1076,7 @@ public sealed partial class MainWindow : Window
     /// dimensions: those delete pixels, and a save overwrites rather than deleting, so
     /// there would be no Recycle Bin copy to fall back on.
     /// </summary>
-    private async Task RegisterEditedCopyAsync(string temporaryPath)
+    private async Task RegisterEditedCopyAsync(string temporaryPath, CaptureClipboard clipboard)
     {
         Interlocked.Increment(ref _activeCaptureOperations);
         try
@@ -1093,7 +1098,7 @@ public sealed partial class MainWindow : Window
                 $"Screenshot · {width} × {height}",
                 new Dictionary<string, object?> { ["width"] = width, ["height"] = height });
 
-            var copied = await CopyImageToClipboardAsync(reservation.AbsolutePath);
+            var copied = await clipboard.CopyAsync(reservation.AbsolutePath);
             if (!copied)
             {
                 ShowClipboardBusy("Edited copy saved, but the clipboard was busy", "The copy is on disk. Copy it from the Library to paste it.");
@@ -1194,7 +1199,17 @@ public sealed partial class MainWindow : Window
             _lastRegion = selected.Bounds;
             await callback(selected);
         };
-        selector.Open(timeline, frozen);
+        try
+        {
+            selector.Open(timeline, frozen);
+        }
+        catch
+        {
+            // Left set, this would turn away every later direct shortcut in silence.
+            _regionSelectorOpen = false;
+            selector.Close();
+            throw;
+        }
         timeline?.Mark("selector-shown");
     }
 
@@ -1277,31 +1292,6 @@ public sealed partial class MainWindow : Window
     {
         _selfView?.Dismiss();
         _selfView = null;
-    }
-
-    /// <summary>
-    /// Puts a saved screenshot on the clipboard. Flushed so it outlives CursorPocket:
-    /// without that, quitting the app takes the image back off the clipboard. A failure
-    /// here is reported in the receipt wording but never fails the capture — the file
-    /// is already on disk, which is the part that matters.
-    /// </summary>
-    private static async Task<bool> CopyImageToClipboardAsync(string path)
-    {
-        try
-        {
-            var file = await Windows.Storage.StorageFile.GetFileFromPathAsync(path);
-            var package = new Windows.ApplicationModel.DataTransfer.DataPackage();
-            package.SetBitmap(Windows.Storage.Streams.RandomAccessStreamReference.CreateFromFile(file));
-            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package);
-            Windows.ApplicationModel.DataTransfer.Clipboard.Flush();
-            return true;
-        }
-        catch (Exception)
-        {
-            // Another app can hold the clipboard open, and Flush throws if the
-            // clipboard is locked. The screenshot is saved either way.
-            return false;
-        }
     }
 
     private void ShowReceipt(CaptureRecord record, string title, string? detail = null)
