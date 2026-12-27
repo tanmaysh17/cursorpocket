@@ -329,6 +329,20 @@ public sealed partial class CommandPaletteWindow : Window
         CommandRequested?.Invoke(this, command);
     }
 
+    /// <summary>
+    /// Clears the panel out of the way of a direct shortcut pressed while it is open.
+    /// The capture that follows decides where focus goes, so the source is not restored.
+    /// </summary>
+    public void DismissForDirectCapture()
+    {
+        if (!AppWindow.IsVisible)
+        {
+            return;
+        }
+        _restoreSourceOnClose = false;
+        HidePalette();
+    }
+
     private void ResetTimeout()
     {
         _timeout.Stop();

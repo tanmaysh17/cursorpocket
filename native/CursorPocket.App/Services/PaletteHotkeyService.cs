@@ -1,3 +1,4 @@
+using CursorPocket.Core.Services;
 using Windows.System;
 
 namespace CursorPocket_App.Services;
@@ -40,6 +41,14 @@ internal sealed class PaletteHotkeyService : IDisposable
         new(VirtualKey.Escape),
     ];
 
+    /// <summary>
+    /// Ctrl+Alt+digit, straight to a capture. Unlike the scoped sets these stay
+    /// registered for the life of the app, which is only acceptable because every one
+    /// of them is modified.
+    /// </summary>
+    public static readonly ScopedKey[] DirectCaptureKeys =
+        [.. DirectCaptureShortcuts.All.Select(shortcut => new ScopedKey((VirtualKey)shortcut.Digit, Control: true, Alt: true))];
+
     public PaletteHotkeyService()
         : this(CommandModeKeys, "CursorPocket.CommandKeys")
     {
@@ -66,6 +75,12 @@ internal sealed class PaletteHotkeyService : IDisposable
     }
 
     public event EventHandler<PaletteHotkeyEventArgs>? Invoked;
+
+    /// <summary>
+    /// Keys Windows refused at the last registration, normally because another app owns
+    /// them. Replaced as a whole on the message thread before SetEnabled returns.
+    /// </summary>
+    public IReadOnlyList<ScopedKey> UnavailableKeys { get; private set; } = [];
 
     public void SetEnabled(bool enabled)
     {
@@ -128,6 +143,7 @@ internal sealed class PaletteHotkeyService : IDisposable
     private void RegisterCommands(nint hwnd)
     {
         UnregisterCommands(hwnd);
+        var unavailable = new List<ScopedKey>();
         for (var index = 0; index < _definitions.Count; index++)
         {
             var id = FirstId + index;
@@ -140,7 +156,12 @@ internal sealed class PaletteHotkeyService : IDisposable
             {
                 _commands[id] = definition;
             }
+            else
+            {
+                unavailable.Add(definition);
+            }
         }
+        UnavailableKeys = unavailable;
     }
 
     private void UnregisterCommands(nint hwnd)

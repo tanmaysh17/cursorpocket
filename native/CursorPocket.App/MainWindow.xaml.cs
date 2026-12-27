@@ -35,6 +35,7 @@ public sealed partial class MainWindow : Window
     private int _activeEditors;
     private int _activeCaptureOperations;
     private bool _regionSelectorOpen;
+    private bool _videoStarting;
 
     // One of each capture surface, built ahead of time while the app is idle, so a
     // screenshot does not pay for constructing a window. Each is used once and closed;
@@ -95,6 +96,7 @@ public sealed partial class MainWindow : Window
         App.Theme.ThemeChanged += Theme_ThemeChanged;
         SubscribeToRecordingState();
         _receipts = new ReceiptCoordinator(ShowLibrary);
+        InitializeDirectShortcuts();
         _pendingUpdateTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _pendingUpdateTimer.Tick += (_, _) => TryShowPendingUpdate();
         _automaticUpdatesEnabled = App.Services.Settings.AutomaticallyCheckForUpdates;
@@ -212,6 +214,70 @@ public sealed partial class MainWindow : Window
                 ShowLibrary();
             }
         };
+    }
+
+    private void InitializeDirectShortcuts()
+    {
+        App.Services.DirectCaptureKeys.Invoked += (_, eventArgs) =>
+        {
+            // Read at the key press, before anything of CursorPocket's can take focus.
+            var source = App.Services.Context.SnapshotForegroundWindow();
+            App.DispatcherQueue.TryEnqueue(async () => await RunDirectCaptureAsync((char)eventArgs.Key, source));
+        };
+        if (DirectCaptureShortcuts.UnavailableNotice(App.Services.UnavailableDirectShortcuts) is { } notice)
+        {
+            DispatcherQueue.TryEnqueue(() => _receipts.Show(new ReceiptRequest(
+                null,
+                notice.Title,
+                notice.Detail,
+                LifetimeOverride: TimeSpan.FromSeconds(10),
+                VisualKind: ReceiptVisualKind.Error)));
+        }
+    }
+
+    /// <summary>
+    /// Runs a Ctrl+Alt+digit capture through the same dispatch as command mode, without
+    /// showing it.
+    /// </summary>
+    private async Task RunDirectCaptureAsync(char digit, long source)
+    {
+        if (_quitting || DirectCaptureShortcuts.ActionFor(digit) is not { } command)
+        {
+            return;
+        }
+        try
+        {
+            var session = App.Services.RecordingSession;
+            var videoActive = _videoStarting || (session.IsActive && session.IsVideo);
+            switch (DirectCapturePolicy.Decide(
+                command,
+                _regionSelectorOpen,
+                videoSetupOpen: _preflight is not null,
+                videoActive,
+                audioActive: session.IsActive && !videoActive))
+            {
+                case DirectCaptureDecision.Ignore:
+                    return;
+                case DirectCaptureDecision.ShowVideoSetup:
+                    ShowVideoPreflight();
+                    return;
+                case DirectCaptureDecision.RecordingInProgress:
+                    ShowError("A recording is already running", "Finish it before starting another.");
+                    return;
+            }
+
+            _palette!.DismissForDirectCapture();
+            if (source != 0)
+            {
+                _lastSourceWindow = source;
+            }
+            SnapshotDisplayTarget();
+            await RunCaptureCommandAsync(command, _lastSourceWindow);
+        }
+        catch (Exception error)
+        {
+            ShowError("The capture did not start", error.Message);
+        }
     }
 
     public void ShowVideoPreflight()
@@ -443,6 +509,15 @@ public sealed partial class MainWindow : Window
             _openLibraryAfterPaletteCloses = true;
             return;
         }
+        await RunCaptureCommandAsync(command, source);
+    }
+
+    /// <summary>
+    /// The one dispatch from a capture command to its flow, shared by command mode and
+    /// the direct shortcuts so the two cannot drift apart.
+    /// </summary>
+    private async Task RunCaptureCommandAsync(CaptureActionId command, long source)
+    {
         switch (command)
         {
             case CaptureActionId.Video: ShowVideoPreflight(); break;
@@ -1124,7 +1199,17 @@ public sealed partial class MainWindow : Window
             _lastRegion = selected.Bounds;
             await callback(selected);
         };
-        selector.Open(timeline, frozen);
+        try
+        {
+            selector.Open(timeline, frozen);
+        }
+        catch
+        {
+            // Left set, this would turn away every later direct shortcut in silence.
+            _regionSelectorOpen = false;
+            selector.Close();
+            throw;
+        }
         timeline?.Mark("selector-shown");
     }
 
@@ -1141,6 +1226,7 @@ public sealed partial class MainWindow : Window
             return;
         }
         Interlocked.Increment(ref _activeCaptureOperations);
+        _videoStarting = true;
         try
         {
             var rememberedSettings = App.Services.Settings with
@@ -1191,6 +1277,7 @@ public sealed partial class MainWindow : Window
         }
         finally
         {
+            _videoStarting = false;
             Interlocked.Decrement(ref _activeCaptureOperations);
         }
     }
